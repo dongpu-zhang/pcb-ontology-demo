@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<title>PCB数字本体 · 约束推理演示</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #060d06;
+  --board-bg:  #0b1a0b;
+  --panel-bg:  #080f08;
+  --surface:   #0f1c0f;
+  --surface2:  #162116;
+  --border:    rgba(40,180,80,0.10);
+  --border2:   rgba(40,180,80,0.22);
+  --text:      #b8ccb8;
+  --text2:     #6a8a6a;
+  --text3:     #3a5a3a;
+  --green:     #22dd66;
+  --red:       #ff4455;
+  --amber:     #ffaa22;
+  --copper:    #cc8833;
+  --blue:      #4488ff;
+  --purple:    #aa55ff;
+  --mono: 'Courier New', Courier, monospace;
+}
+
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+
+/* ── Header ── */
+header {
+  height: 44px; flex-shrink: 0;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border2);
+  display: flex; align-items: center; padding: 0 16px; gap: 14px;
+}
+.logo { font-weight: 700; font-size: 14px; color: var(--green); letter-spacing: 0.04em; }
+.hdr-sub { color: var(--text2); font-size: 11px; }
+.hdr-dims { color: var(--text3); font-size: 10px; font-family: var(--mono); }
+#hdr-status {
+  margin-left: auto; font-size: 11px; font-family: var(--mono);
+  padding: 3px 10px; border-radius: 3px;
+  background: var(--surface); border: 1px solid var(--border2);
+  color: var(--text2); transition: color 0.3s;
+}
+
+/* ── Layout ── */
+#root { display: flex; height: calc(100vh - 44px); }
+
+/* ── Board section ── */
+#board-section { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border2); }
+#board-bar { padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); color: var(--text2); font-size: 10px; flex-shrink: 0; }
+#board-wrap { flex: 1; position: relative; overflow: hidden; }
+canvas { display: block; }
+#overlay { position: absolute; top: 0; left: 0; pointer-events: none; }
+
+/* ── Draggable components ── */
+.comp {
+  position: absolute; cursor: grab; user-select: none;
+  border: 1.5px solid; border-radius: 3px;
+  background: rgba(6,13,6,0.92);
+  padding: 3px 6px; min-width: 42px;
+  font-size: 10px; line-height: 1.35;
+  transition: box-shadow 0.2s, border-color 0.2s;
+  z-index: 10;
+}
+.comp:active { cursor: grabbing; z-index: 20; }
+.comp.viol  { box-shadow: 0 0 0 2px rgba(255,68,85,0.28), 0 0 10px rgba(255,68,85,0.12); }
+.comp-ref   { font-weight: 700; font-size: 11px; }
+.comp-val   { color: var(--text2); font-size: 9px; }
+.comp-type  { font-family: var(--mono); font-size: 8px; color: var(--text3); margin-top: 1px; }
+
+/* ── Right panel ── */
+#panel { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--panel-bg); overflow: hidden; }
+.p-sec { border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.p-sec.scroll { overflow-y: auto; }
+.p-title { padding: 6px 12px; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--text2); text-transform: uppercase; border-bottom: 1px solid var(--border); background: var(--surface); }
+.p-body { padding: 8px 10px; }
+
+/* ── OWL Individual cards ── */
+.ind { border: 1px solid var(--border); border-radius: 4px; padding: 6px 9px; margin-bottom: 6px; background: var(--surface); }
+.ind:last-child { margin-bottom: 0; }
+.ind-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ind-ref { font-weight: 700; font-size: 13px; }
+.ind-tag { font-family: var(--mono); font-size: 9px; padding: 1px 5px; border-radius: 2px; border: 1px solid; opacity: 0.8; }
+.ind-ok  { color: var(--green); font-size: 9px; margin-left: auto; }
+.ind-err { color: var(--red);   font-size: 9px; margin-left: auto; }
+.ind-props { font-family: var(--mono); font-size: 10px; color: var(--text2); line-height: 1.9; }
+.ind-props .v  { color: var(--text); }
+.ind-props .vv { color: var(--red);   font-weight: 600; }
+
+/* ── Constraint cards ── */
+.cstr { border: 1px solid var(--border); border-radius: 4px; padding: 7px 9px; margin-bottom: 6px; background: var(--surface); transition: border-color 0.3s; }
+.cstr:last-child { margin-bottom: 0; }
+.cstr.fail { border-color: rgba(255,68,85,0.3); }
+.cstr-hd { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; transition: background 0.3s, box-shadow 0.3s; }
+.dot-ok { background: var(--green); box-shadow: 0 0 5px var(--green); }
+.dot-fail { background: var(--red); box-shadow: 0 0 5px var(--red); }
+.cstr-lbl  { font-weight: 600; font-size: 12px; flex: 1; }
+.cstr-val  { font-family: var(--mono); font-size: 10px; }
+.cstr-axiom { font-family: var(--mono); font-size: 9px; color: var(--text2); line-height: 1.6; }
+.cstr-msg   { font-size: 10px; margin-top: 3px; }
+.ok-txt  { color: var(--green); }
+.err-txt { color: var(--red); }
+
+/* ── Agent ── */
+#agent-sec { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.qbtns { display: flex; flex-wrap: wrap; gap: 5px; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.qbtn { font-size: 10px; padding: 3px 8px; background: var(--surface2); border: 1px solid var(--border2); border-radius: 3px; color: var(--text); cursor: pointer; transition: border-color 0.15s, color 0.15s; }
+.qbtn:hover { border-color: var(--green); color: var(--green); }
+.agent-body { flex: 1; overflow-y: auto; padding: 8px 10px; }
+.qrow { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.qinput { flex: 1; background: var(--surface); border: 1px solid var(--border2); border-radius: 3px; padding: 5px 8px; color: var(--text); font-size: 11px; outline: none; }
+.qinput:focus { border-color: var(--green); }
+.qrun { padding: 5px 12px; background: transparent; border: 1px solid var(--green); border-radius: 3px; color: var(--green); font-size: 11px; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
+.qrun:hover { background: rgba(34,221,102,0.08); }
+
+/* Agent response */
+.resp { font-family: var(--mono); font-size: 10px; line-height: 1.85; }
+.resp-hdr { color: var(--text2); margin-bottom: 5px; }
+.resp-hdr span { color: var(--text); }
+.sparql { background: var(--surface2); border-left: 2px solid var(--copper); padding: 6px 8px; margin: 5px 0; border-radius: 0 3px 3px 0; color: var(--copper); white-space: pre; font-size: 9px; overflow-x: auto; }
+.rl { padding: 1px 0; }
+.rl.ok { color: var(--green); }
+.rl.err { color: var(--red); }
+.rl.info { color: var(--text2); }
+.suggest { margin-top: 6px; padding: 5px 8px; border: 1px solid var(--border2); border-radius: 3px; background: var(--surface); color: var(--amber); font-size: 10px; }
+.thinking { color: var(--text2); }
+.blink { animation: bl 0.7s step-end infinite; }
+@keyframes bl { 50% { opacity: 0; } }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">PCB Ontology OS</div>
+  <div class="hdr-sub">数字本体驱动的AI约束推理</div>
+  <div class="hdr-dims" id="hdr-dims"></div>
+  <div id="hdr-status">初始化…</div>
+</header>
+
+<div id="root">
+
+  <!-- ── PCB Board ── -->
+  <section id="board-section">
+    <div id="board-bar">
+      <span>设计空间 — 拖动元件，实时观察约束推理</span>
+      <span style="font-family:var(--mono)">1格 = 1mm · F.Cu层</span>
+    </div>
+    <div id="board-wrap">
+      <canvas id="board"></canvas>
+      <svg id="overlay"></svg>
+      <!-- Component divs injected by JS -->
+    </div>
+  </section>
+
+  <!-- ── Right Panel ── -->
+  <div id="panel">
+
+    <!-- OWL Individuals -->
+    <div class="p-sec scroll" style="max-height:212px;">
+      <div class="p-title">OWL 个体状态 (live)</div>
+      <div class="p-body" id="ind-list"></div>
+    </div>
+
+    <!-- Constraints -->
+    <div class="p-sec" style="flex-shrink:0">
+      <div class="p-title">约束推理结果</div>
+      <div class="p-body" id="cstr-list"></div>
+    </div>
+
+    <!-- Agent -->
+    <div id="agent-sec" class="p-sec">
+      <div class="p-title">AI Agent 自然语言查询</div>
+      <div class="qbtns">
+        <button class="qbtn" onclick="runQuery('检查所有去耦电容约束')">去耦电容</button>
+        <button class="qbtn" onclick="runQuery('差分对等长约束状态')">差分对等长</button>
+        <button class="qbtn" onclick="runQuery('给出违规修复建议')">修复建议</button>
+        <button class="qbtn" onclick="runQuery('哪些元件满足所有约束')">通过清单</button>
+      </div>
+      <div class="agent-body">
+        <div id="agent-resp" style="color:var(--text2);font-family:var(--mono);font-size:10px;padding:2px 0">
+          点击上方快捷查询，或输入自定义问题...
+        </div>
+      </div>
+      <div class="qrow">
+        <input class="qinput" id="qinput" type="text" placeholder="自定义查询..." onkeydown="if(event.key==='Enter')runQuery()">
+        <button class="qrun" onclick="runQuery()">▷ 推理</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ─────────────────────────────────────────────
+// Config
+// ─────────────────────────────────────────────
+const MM = 15; // px per mm (scale)
+
+// Component registry — position in px from board top-left
+const comps = {
+  U1:  { x:300, y:185, w:88, h:64, label:'U1',  type:'IC',         color:'#4488ff', detail:'STM32F407', net:'VCC/GND' },
+  C1:  { x:112, y:172, w:34, h:34, label:'C1',  type:'BypassCap',  color:'#22dd66', detail:'100nF',     net:'VCC'     },
+  C2:  { x:456, y:268, w:38, h:38, label:'C2',  type:'BulkCap',    color:'#ffaa22', detail:'10µF',      net:'VCC'     },
+  TP1: { x:166, y:318, w:30, h:24, label:'TP1', type:'DiffPair+',  color:'#aa55ff', detail:'USB D+',    net:'USB_DP'  },
+  TP2: { x:212, y:318, w:30, h:24, label:'TP2', type:'DiffPair−',  color:'#cc44ff', detail:'USB D−',    net:'USB_DM'  },
+};
+
+// OWL constraint definitions
+const CONSTRAINTS = [
+  {
+    id:'bypass', label:'C1 旁路电容邻近性',
+    axiom:'BypassCapacitor ⊑ ∃proximityTo.PowerPin [≤ 1.5mm]',
+    threshold: 1.5, unit:'mm', pair:['C1','U1'],
+    measure: () => dist(comps.C1, comps.U1),
+  },
+  {
+    id:'bulk', label:'C2 大容量电容邻近性',
+    axiom:'BulkCapacitor ⊑ ∃proximityTo.PowerNet [≤ 6.0mm]',
+    threshold: 6.0, unit:'mm', pair:['C2','U1'],
+    measure: () => dist(comps.C2, comps.U1),
+  },
+  {
+    id:'diffpair', label:'TP1/TP2 差分对等长',
+    axiom:'DifferentialPair ⊑ ∀trace.(length_matched ∧ skew ≤ 0.5mm)',
+    threshold: 0.5, unit:'mm skew', pair:['TP1','TP2'],
+    measure: () => Math.abs(dist(comps.TP1, comps.U1) - dist(comps.TP2, comps.U1)),
+  },
+];
+
+// ─────────────────────────────────────────────
+// Geometry helpers
+// ─────────────────────────────────────────────
+function cx(c) { return c.x + c.w/2; }
+function cy(c) { return c.y + c.h/2; }
+function dist(a, b) {
+  return Math.sqrt((cx(a)-cx(b))**2 + (cy(a)-cy(b))**2) / MM;
+}
+
+// ─────────────────────────────────────────────
+// Canvas + SVG setup
+// ─────────────────────────────────────────────
+const wrap   = document.getElementById('board-wrap');
+const canvas = document.getElementById('board');
+const svg    = document.getElementById('overlay');
+let W = 0, H = 0;
+
+function resize() {
+  W = wrap.clientWidth;
+  H = wrap.clientHeight;
+  canvas.width = W; canvas.height = H;
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  document.getElementById('hdr-dims').textContent =
+    (W/MM).toFixed(0) + 'mm × ' + (H/MM).toFixed(0) + 'mm';
+  drawBoard();
+  refresh();
+}
+window.addEventListener('resize', resize);
+
+// ─────────────────────────────────────────────
+// Canvas drawing
+// ─────────────────────────────────────────────
+function drawBoard() {
+  const ctx = canvas.getContext('2d');
+
+  // PCB substrate
+  ctx.fillStyle = '#0b1a0b';
+  ctx.fillRect(0, 0, W, H);
+
+  // Fine grid 1mm
+  ctx.strokeStyle = 'rgba(0,200,80,0.05)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= W; x += MM) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += MM) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Major grid 5mm
+  ctx.strokeStyle = 'rgba(0,200,80,0.11)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= W; x += MM*5) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += MM*5) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Board edge silkscreen
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, W-8, H-8);
+
+  // Axis labels
+  ctx.fillStyle = 'rgba(0,200,80,0.2)';
+  ctx.font = '9px Courier New';
+  for (let x = MM*5; x < W-10; x += MM*5) ctx.fillText((x/MM|0)+'mm', x+2, 11);
+  for (let y = MM*5; y < H-10; y += MM*5) ctx.fillText((y/MM|0), 2, y-1);
+
+  // Copper traces (schematic, non-interactive)
+  drawTraces(ctx);
+}
+
+function drawTraces(ctx) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.32;
+
+  // VCC net: U1 → C1, U1 → C2 (copper orange)
+  ctx.strokeStyle = '#cc8833'; ctx.lineWidth = 2.5;
+  stroke(ctx, cx(comps.U1), cy(comps.U1), cx(comps.C1), cy(comps.C1));
+  stroke(ctx, cx(comps.U1), cy(comps.U1), cx(comps.C2), cy(comps.C2));
+
+  // USB diff pair (purple / violet)
+  ctx.strokeStyle = '#aa55ff'; ctx.lineWidth = 2;
+  stroke(ctx, comps.U1.x, cy(comps.U1), cx(comps.TP1), cy(comps.TP1));
+  ctx.strokeStyle = '#cc44ff';
+  stroke(ctx, comps.U1.x, cy(comps.U1)+9, cx(comps.TP2), cy(comps.TP2));
+
+  ctx.restore();
+}
+
+function stroke(ctx, x1, y1, x2, y2) {
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+
+// ─────────────────────────────────────────────
+// SVG overlay: distance lines
+// ─────────────────────────────────────────────
+function updateOverlay(results) {
+  let s = '';
+  results.forEach(r => {
+    const a = comps[r.pair[0]], b = comps[r.pair[1]];
+    const ax=cx(a), ay=cy(a), bx=cx(b), by=cy(b);
+    const mx=(ax+bx)/2, my=(ay+by)/2;
+    const col = r.pass ? '#22dd66' : '#ff4455';
+    const label = r.val.toFixed(2) + 'mm';
+    s += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${col}" stroke-width="1" stroke-dasharray="5 3" opacity="0.55"/>`;
+    s += `<rect x="${mx-27}" y="${my-9}" width="54" height="17" rx="3" fill="rgba(6,13,6,0.88)" stroke="${col}" stroke-width="0.5"/>`;
+    s += `<text x="${mx}" y="${my+5}" text-anchor="middle" fill="${col}" font-size="9" font-family="Courier New">${label}</text>`;
+  });
+  svg.innerHTML = s;
+}
+
+// ─────────────────────────────────────────────
+// Constraint engine
+// ─────────────────────────────────────────────
+function evaluate() {
+  return CONSTRAINTS.map(c => {
+    const val = c.measure();
+    const pass = val <= c.threshold;
+    return { ...c, val, pass };
+  });
+}
+
+// ─────────────────────────────────────────────
+// Draggable component divs
+// ─────────────────────────────────────────────
+function initComponents() {
+  Object.entries(comps).forEach(([id, c]) => {
+    const el = document.createElement('div');
+    el.className = 'comp';
+    el.id = 'comp-' + id;
+    el.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px;border-color:${c.color}`;
+    el.innerHTML = `<div class="comp-ref" style="color:${c.color}">${c.label}</div>` +
+                   `<div class="comp-val">${c.detail}</div>` +
+                   `<div class="comp-type">${c.type}</div>`;
+    wrap.appendChild(el);
+
+    let ox, oy, oex, oey;
+    el.addEventListener('mousedown', e => {
+      e.preventDefault();
+      ox = e.clientX; oy = e.clientY;
+      oex = c.x; oey = c.y;
+      el.style.zIndex = 20;
+
+      const mv = e2 => {
+        c.x = Math.max(0, Math.min(W - c.w, oex + e2.clientX - ox));
+        c.y = Math.max(0, Math.min(H - c.h, oey + e2.clientY - oy));
+        el.style.left = c.x + 'px';
+        el.style.top  = c.y + 'px';
+        drawBoard();
+        refresh();
+      };
+      const up = () => {
+        el.style.zIndex = 10;
+        document.removeEventListener('mousemove', mv);
+        document.removeEventListener('mouseup', up);
+      };
+      document.addEventListener('mousemove', mv);
+      document.addEventListener('mouseup', up);
+    });
+  });
+}
+
+// ─────────────────────────────────────────────
+// UI renderers
+// ─────────────────────────────────────────────
+function refresh() {
+  const results = evaluate();
+  const violations = results.filter(r => !r.pass);
+
+  updateOverlay(results);
+  updateCompStyles(results);
+  updateIndividuals(results);
+  updateConstraints(results);
+  updateStatus(violations.length);
+}
+
+function updateStatus(violCount) {
+  const el = document.getElementById('hdr-status');
+  if (violCount === 0) {
+    el.textContent = '✓ 全部约束满足';
+    el.style.color = '#22dd66';
+  } else {
+    el.textContent = `✗ ${violCount} 项约束违规`;
+    el.style.color = '#ff4455';
+  }
+}
+
+function updateCompStyles(results) {
+  Object.keys(comps).forEach(id => {
+    const el = document.getElementById('comp-' + id);
+    if (!el) return;
+    const viol = results.some(r => !r.pass && r.pair.includes(id));
+    el.classList.toggle('viol', viol);
+    el.style.borderColor = viol ? '#ff4455' : comps[id].color;
+  });
+}
+
+function updateIndividuals(results) {
+  const rows = Object.entries(comps).map(([id, c]) => {
+    const viol = results.some(r => !r.pass && r.pair.includes(id));
+    const xmm = (c.x/MM).toFixed(1), ymm = (c.y/MM).toFixed(1);
+    let extras = '';
+
+    if (id === 'C1') {
+      const d = dist(comps.C1, comps.U1).toFixed(2);
+      const ok = parseFloat(d) <= 1.5;
+      extras = `\nproximityTo  <span class="${ok?'v':'vv'}">U1 (${d}mm)${ok?'':' ← VIOLATION'}</span>`;
+    } else if (id === 'C2') {
+      const d = dist(comps.C2, comps.U1).toFixed(2);
+      const ok = parseFloat(d) <= 6.0;
+      extras = `\nproximityTo  <span class="${ok?'v':'vv'}">U1 (${d}mm)${ok?'':' ← VIOLATION'}</span>`;
+    } else if (id === 'TP1' || id === 'TP2') {
+      const skew = Math.abs(dist(comps.TP1,comps.U1)-dist(comps.TP2,comps.U1)).toFixed(2);
+      if (id === 'TP2') {
+        const ok = parseFloat(skew) <= 0.5;
+        extras = `\nlengthSkew   <span class="${ok?'v':'vv'}">${skew}mm${ok?'':' ← VIOLATION'}</span>`;
+      }
+    }
+
+    return `<div class="ind">
+      <div class="ind-hd">
+        <span class="ind-ref" style="color:${c.color}">${id}</span>
+        <span class="ind-tag" style="color:${c.color};border-color:${c.color}50">${c.type}</span>
+        <span class="${viol?'ind-err':'ind-ok'}">${viol?'⚠ VIOL':'✓ OK'}</span>
+      </div>
+      <div class="ind-props">refDes    <span class="v">"${id}"</span>
+value     <span class="v">"${c.detail}"</span>
+placedOn  <span class="v">pcb:F_Cu</span>
+position  <span class="v">(${xmm}, ${ymm}) mm</span>
+net       <span class="v">${c.net}</span>${extras}
+      </div>
+    </div>`;
+  });
+  document.getElementById('ind-list').innerHTML = rows.join('');
+}
+
+function updateConstraints(results) {
+  const html = results.map(r => `
+    <div class="cstr ${r.pass?'':'fail'}">
+      <div class="cstr-hd">
+        <div class="dot ${r.pass?'dot-ok':'dot-fail'}"></div>
+        <div class="cstr-lbl">${r.label}</div>
+        <div class="cstr-val" style="color:${r.pass?'var(--green)':'var(--red)'}">${r.val.toFixed(2)} ${r.unit}</div>
+      </div>
+      <div class="cstr-axiom">${r.axiom}</div>
+      <div class="cstr-msg ${r.pass?'ok-txt':'err-txt'}">
+        ${r.pass
+          ? '✓ 满足 · ' + r.val.toFixed(2) + ' ≤ ' + r.threshold + 'mm'
+          : '✗ 违反 · ' + r.val.toFixed(2) + ' > ' + r.threshold + 'mm (阈值)'}
+      </div>
+    </div>`).join('');
+  document.getElementById('cstr-list').innerHTML = html;
+}
+
+// ─────────────────────────────────────────────
+// AI Agent query (natural language → reasoning)
+// ─────────────────────────────────────────────
+function runQuery(preset) {
+  const input = document.getElementById('qinput');
+  const q = preset || input.value.trim() || '检查所有约束';
+  if (!preset) input.value = '';
+
+  const el = document.getElementById('agent-resp');
+  el.innerHTML = '<span class="thinking">推理中<span class="blink">█</span></span>';
+
+  setTimeout(() => {
+    const results = evaluate();
+    const resp = buildResponse(q, results);
+
+    let h = `<div class="resp">`;
+    h += `<div class="resp-hdr">查询: <span>${q}</span></div>`;
+    if (resp.sparql) h += `<div class="sparql">${resp.sparql}</div>`;
+    resp.lines.forEach(([cls, txt]) => {
+      h += `<div class="rl ${cls}">${txt}</div>`;
+    });
+    if (resp.suggest) h += `<div class="suggest">→ ${resp.suggest}</div>`;
+    h += `</div>`;
+    el.innerHTML = h;
+  }, 550);
+}
+
+function buildResponse(q, results) {
+  const viol  = results.filter(r => !r.pass);
+  const pass  = results.filter(r => r.pass);
+  const c1r   = results.find(r => r.id === 'bypass');
+  const c2r   = results.find(r => r.id === 'bulk');
+  const dpr   = results.find(r => r.id === 'diffpair');
+
+  if (q.includes('去耦') || q.includes('电容')) {
+    return {
+      sparql: `PREFIX pcb: <http://pcb-ontology.org#>\nSELECT ?cap ?dist WHERE {\n  ?cap rdf:type pcb:BypassCapacitor .\n  ?cap pcb:proximityTo pcb:U1 .\n  ?cap pcb:distanceTo ?dist .\n}`,
+      lines: [
+        ['info', `C1 (BypassCapacitor) → U1.VCC: ${c1r.val.toFixed(2)}mm (阈值 ≤1.5mm)`],
+        [c1r.pass?'ok':'err', c1r.pass?'✓ 公理满足':'✗ 违反: '+c1r.axiom],
+        ['info', `C2 (BulkCapacitor) → U1.VCC: ${c2r.val.toFixed(2)}mm (阈值 ≤6.0mm)`],
+        [c2r.pass?'ok':'err', c2r.pass?'✓ 公理满足':'✗ 违反: '+c2r.axiom],
+      ],
+      suggest: viol.filter(r=>r.id!=='diffpair').length===0
+        ? '所有去耦电容约束满足 ✓'
+        : '请将违规电容拖至U1附近（板上高亮为红色元件）',
+    };
+  }
+
+  if (q.includes('差分') || q.includes('等长') || q.includes('TP')) {
+    return {
+      sparql: `PREFIX pcb: <http://pcb-ontology.org#>\nSELECT ?pair ?skew WHERE {\n  ?pair rdf:type pcb:DifferentialPair .\n  ?pair pcb:lengthSkew ?skew .\n  FILTER(?skew > 0.5)\n}`,
+      lines: [
+        ['info', 'TP1/TP2 (USB HS DifferentialPair)'],
+        ['info', `  TP1 → U1 : ${dist(comps.TP1,comps.U1).toFixed(2)}mm`],
+        ['info', `  TP2 → U1 : ${dist(comps.TP2,comps.U1).toFixed(2)}mm`],
+        ['info', `  skew    : ${dpr.val.toFixed(2)}mm (阈值 ≤0.5mm)`],
+        [dpr.pass?'ok':'err', dpr.pass?'✓ 公理满足':'✗ 违反: '+dpr.axiom],
+      ],
+      suggest: dpr.pass
+        ? '差分对满足等长约束 ✓'
+        : `调整TP1/TP2使其与U1等距，消除 ${dpr.val.toFixed(2)}mm skew`,
+    };
+  }
+
+  if (q.includes('修复') || q.includes('建议') || q.includes('如何')) {
+    const lines = viol.length===0
+      ? [['ok','✓ 设计通过所有约束检查，无需修复']]
+      : viol.map(r => {
+          if (r.id==='bypass')   return ['err', `✗ 将C1拖至U1 1.5mm内 (当前: ${r.val.toFixed(2)}mm)`];
+          if (r.id==='bulk')     return ['err', `✗ 将C2拖至U1 6.0mm内 (当前: ${r.val.toFixed(2)}mm)`];
+          if (r.id==='diffpair') return ['err', `✗ 调整TP1/TP2与U1等距 (当前skew: ${r.val.toFixed(2)}mm)`];
+          return ['err', ''];
+        });
+    return {
+      sparql: null,
+      lines,
+      suggest: viol.length===0 ? '设计就绪，可导出Gerber' : `共 ${viol.length} 项需要修复`,
+    };
+  }
+
+  if (q.includes('通过') || q.includes('满足') || q.includes('哪些')) {
+    return {
+      sparql: `PREFIX pcb: <http://pcb-ontology.org#>\nSELECT ?comp WHERE {\n  ?comp pcb:satisfiesAllConstraints true .\n}`,
+      lines: [
+        ...pass.map(r => ['ok',  `✓ ${r.label}: ${r.val.toFixed(2)} ≤ ${r.threshold}mm`]),
+        ...viol.map(r => ['err', `✗ ${r.label}: ${r.val.toFixed(2)} > ${r.threshold}mm`]),
+      ],
+      suggest: `${pass.length}/${results.length} 约束满足`,
+    };
+  }
+
+  // Default: full check
+  return {
+    sparql: `PREFIX pcb: <http://pcb-ontology.org#>\nSELECT ?comp ?constraint ?status WHERE {\n  ?comp pcb:hasConstraint ?constraint .\n  ?constraint pcb:status ?status .\n} ORDER BY ?status`,
+    lines: [
+      ['info', '运行全量约束推理...'],
+      ...results.map(r => [r.pass?'ok':'err',
+        (r.pass?'✓ ':'✗ ') + r.label + ': ' + r.val.toFixed(2) + ' ' + r.unit]),
+    ],
+    suggest: viol.length===0
+      ? '全部公理满足 — 设计合规'
+      : `发现 ${viol.length} 项违规 — 拖动红色元件至合法位置`,
+  };
+}
+
+// ─────────────────────────────────────────────
+// Boot
+// ─────────────────────────────────────────────
+resize();
+initComponents();
+refresh();
+</script>
+</body>
+</html>
